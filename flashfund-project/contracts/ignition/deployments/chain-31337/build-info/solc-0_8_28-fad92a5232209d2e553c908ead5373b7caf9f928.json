@@ -1,0 +1,49 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_28-fad92a5232209d2e553c908ead5373b7caf9f928",
+  "solcVersion": "0.8.28",
+  "solcLongVersion": "0.8.28+commit.7893614a",
+  "compilerType": "solc",
+  "toolVersions": {
+    "hardhat": "3.9.0"
+  },
+  "userSourceNameMap": {
+    "contracts/FlashFundInvoice.sol": "project/contracts/FlashFundInvoice.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "cancun",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode.linkReferences",
+            "evm.bytecode.object",
+            "evm.bytecode.opcodes",
+            "evm.bytecode.sourceMap",
+            "evm.deployedBytecode.immutableReferences",
+            "evm.deployedBytecode.linkReferences",
+            "evm.deployedBytecode.object",
+            "evm.deployedBytecode.opcodes",
+            "evm.deployedBytecode.sourceMap",
+            "evm.methodIdentifiers"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/FlashFundInvoice.sol": {
+        "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n\ncontract FlashFundInvoice {\n    // Platforma admini (FlashFund) manzili\n    address public admin;\n\n    // Invoys holatlari\n    enum Status { PENDING, FUNDING_OPEN, FUNDED, REPAID }\n\n    // Invoys strukturasi\n    struct Invoice {\n        uint256 id;\n        uint256 amount;           // Invoysning umumiy summasi\n        uint256 fundedAmount;     // Yig'ilgan sarmoya\n        uint256 maturityDate;     // To'lov muddati\n        Status status;            // Joriy holati\n        address payable business; // Biznes egasining hamyoni\n    }\n\n    // Barcha invoyslarni saqlash xotirasi (ID orqali)\n    mapping(uint256 => Invoice) public invoices;\n    \n    // Investorlarning qaysi invoysga qancha pul kiritganini saqlash (Qismli egalik)\n    mapping(uint256 => mapping(address => uint256)) public investorBalances;\n\n    constructor() {\n        // Kontraktni tarmoqqa yuklagan odam avtomatik Admin bo'ladi\n        admin = msg.sender;\n    }\n\n    modifier onlyAdmin() {\n        require(msg.sender == admin, \"Faqat Admin bajarishi mumkin\");\n        _;\n    }\n\n    // 1. Admin tomonidan tekshirilgan invoysni blokcheynga joylash\n    function createInvoice(uint256 _id, uint256 _amount, uint256 _maturityDate, address payable _business) external onlyAdmin {\n        require(invoices[_id].id == 0, \"Invoys allaqachon mavjud\");\n        \n        invoices[_id] = Invoice({\n            id: _id,\n            amount: _amount,\n            fundedAmount: 0,\n            maturityDate: _maturityDate,\n            status: Status.FUNDING_OPEN,\n            business: _business\n        });\n    }\n\n    // 2. Investorlar tomonidan sarmoya kiritish\n    function fundInvoice(uint256 _id) external payable {\n        Invoice storage inv = invoices[_id];\n        \n        require(inv.status == Status.FUNDING_OPEN, \"Sarmoya qabul qilish yopiq\");\n        require(msg.value > 0, \"Nol qiymat yuborib bo'lmaydi\");\n        require(inv.fundedAmount + msg.value <= inv.amount, \"Invoys summasidan oshib ketdi\");\n\n        // Investorning ulushini yozib qo'yish\n        investorBalances[_id][msg.sender] += msg.value;\n        inv.fundedAmount += msg.value;\n\n        // Agar kerakli pul yig'ilsa, holatni o'zgartirib, pulni darhol biznesga tashlab berish\n        if (inv.fundedAmount == inv.amount) {\n            inv.status = Status.FUNDED;\n            inv.business.transfer(inv.amount);\n        }\n    }\n\n    // 3. Qarzdor (Debtor) tomonidan qarzni qaytarish\n    function repayInvoice(uint256 _id) external payable {\n        Invoice storage inv = invoices[_id];\n        \n        require(inv.status == Status.FUNDED, \"Invoys to'liq moliyalashtirilmagan\");\n        require(msg.value == inv.amount, \"Qarz summasi xato kiritildi\"); \n\n        // Qarz qaytdi, holat yopildi\n        inv.status = Status.REPAID;\n    }\n\n    // 4. Investorlarning o'z pullarini foydasi bilan yechib olishi (Pull Pattern for safety)\n    function claimFunds(uint256 _id) external {\n        Invoice storage inv = invoices[_id];\n        require(inv.status == Status.REPAID, \"Qarz hali qaytarilmagan\");\n        \n        uint256 investedAmount = investorBalances[_id][msg.sender];\n        require(investedAmount > 0, \"Siz sarmoya kiritmagansiz\");\n\n        // Investor balansini nolga tushiramiz (Reentrancy attackdan himoya)\n        investorBalances[_id][msg.sender] = 0;\n\n        // MVP uchun hozircha o'z pulini qaytarib olish. (Foyda qo'shish formulasi shu yerga ulanadi)\n        payable(msg.sender).transfer(investedAmount);\n    }\n}"
+      }
+    }
+  }
+}
